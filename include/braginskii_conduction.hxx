@@ -58,8 +58,25 @@ private:
       all_kappa_coefficient; ///< Leading numerical coefficient in parallel heat flux
                              ///< calculation
   std::map<std::string, BoutReal> all_kappa_limit_alpha; ///< Flux limit if >0
+  std::map<std::string, bool>
+      all_kappa_limit_face; ///< Flux limiter from the two face gradients
+  std::map<std::string, BoutReal>
+      all_kappa_limit_smooth; ///< Flux limiter uses sqrt(x^2 + eps^2) if > 0
+  /// Caps on kappa_par on closed field lines, each off if <= 0:
+  std::map<std::string, BoutReal>
+      all_kappa_cap_fs; ///< kappa <= C n v_th dl (free streaming across a cell)
+  std::map<std::string, BoutReal>
+      all_kappa_cap_tau; ///< kappa / (1 + kappa tau / (n dl^2)), tau normalised
+  std::map<std::string, BoutReal>
+      all_kappa_cap_mfp_length; ///< kappa / (1 + lambda_mfp / L), L normalised
+  std::map<std::string, Field3D>
+      all_kappa_cap_factor; ///< kappa_par after the caps / before
   std::map<std::string, Field3D>
       all_flow_ylow_conduction; ///< Conduction energy flow diagnostics
+  std::map<std::string, Field3D>
+      all_energy_source_conduction; ///< Energy source from parallel conduction
+  std::map<std::string, Field3D>
+      all_kappa_limit_factor; ///< kappa_par after the flux limiter / kappa_par before
   /// Save more diagnostics?
   std::map<std::string, bool> all_diagnose;
 
