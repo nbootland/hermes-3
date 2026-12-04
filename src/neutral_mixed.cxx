@@ -313,21 +313,27 @@ NeutralMixed::NeutralMixed(const std::string& name, Options& alloptions, Solver*
   const std::string precon_ac =
       options["precon_ac"]
           .doc("n != 0 part of the residual in a level's LaplaceXY solves: "
-               "identity (passed through unchanged) or drop (z-averaged "
-               "solve only, as before)")
+               "identity (passed through unchanged), drop (z-averaged "
+               "solve only, as before), or perp (the pressure residual's "
+               "n != 0 part solved per z mode with the existing (PR 687) "
+               "perpendicular Schur inversion; momentum's passed through)")
           .withDefault<std::string>("identity");
-  if (precon_ac != "identity" and precon_ac != "drop") {
+  if (precon_ac != "identity" and precon_ac != "drop" and precon_ac != "perp") {
     throw BoutException("{}: unknown precon_ac '{}'", name, precon_ac);
   }
   const bool ac_identity = precon_ac == "identity";
+  precon_ac_perp = precon_ac == "perp";
 
   if (precondition
-      and (precon_level == "existing" or precon_level == "existing-pr687")) {
+      and (precon_level == "existing" or precon_level == "existing-pr687"
+           or precon_ac_perp)) {
     inv = Laplacian::create(&options["precon_laplace"]);
 
     inv->setInnerBoundaryFlags(INVERT_DC_GRAD | INVERT_AC_GRAD);
     inv->setOuterBoundaryFlags(INVERT_DC_GRAD | INVERT_AC_GRAD);
-  } else if (precondition) {
+  }
+  if (precondition and precon_level != "existing"
+      and precon_level != "existing-pr687") {
     int nfactors = 0;
     if (precon_level == "X1") {
       nfactors = 1;
@@ -347,7 +353,7 @@ NeutralMixed::NeutralMixed(const std::string& name, Options& alloptions, Solver*
     }
     if (precon_momentum) {
       precon_mom.solver = LaplaceXY::create(mesh, &lxy_options);
-      precon_mom.ac_identity = ac_identity;
+      precon_mom.ac_identity = ac_identity or precon_ac_perp;
     }
   }
 
@@ -1602,8 +1608,21 @@ void NeutralMixed::preconLevel(BoutReal time, BoutReal gamma) {
   //   z_n = r_n + gamma D(Dn) P^-1 z_p
   //   z_m = M~22^-1 (r_m + gamma D(D nv) P^-1 z_p), M~22 = I or I - gamma X
   Field3D zp = ddt(Pn);
+  const Field3D rp = zp;
   for (const auto& f : precon_factors) {
     zp = f.solve(zp);
+  }
+  if (precon_ac_perp) {
+    // Hybrid: the n != 0 part of the pressure residual through the existing
+    // (PR 687) Schur inversion, which the Laplacian solves per z mode with
+    // radial (x) and binormal (z) diffusion; the factors above solve n = 0
+    const BoutReal schur_factor = neutral_conduction ? 10. / 3 : 5. / 3;
+    inv->setCoefA(1 - gamma * FV::Div_a_Grad_perp(Dnn, logPnlim));
+    inv->setCoefC1(-1. / ((gamma * 5. / 3) * Dnn));
+    inv->setCoefC2(logPnlim);
+    inv->setCoefD(-gamma * schur_factor * Dnn);
+    const Field3D zac = inv->solve(rp - DC(rp));
+    zp += zac - DC(zac);
   }
 
   Field3D fp = zp / Pnlim;
