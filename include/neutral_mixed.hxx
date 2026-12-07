@@ -117,6 +117,11 @@ private:
   };
   std::string precon_level; ///< existing, X1, X2-D, X2-T or X2-Tc
   bool precon_momentum;     ///< Momentum solve (I - gamma X) in a level?
+  /// One factor of X2-Tr: (B + div(A grad_perp)) w = in r, z = out w
+  struct RadialFactor {
+    Field3D A, B, in, out;
+  };
+  std::vector<RadialFactor> precon_radial; ///< X2-Tr's factors (+ momentum)
   bool precon_ac_perp{false}; ///< precon_ac = perp: n != 0 pressure part by `inv`
   std::vector<PreconFactor> precon_factors; ///< Factors of S~, solved in turn
   PreconFactor precon_mom;                  ///< The momentum solve

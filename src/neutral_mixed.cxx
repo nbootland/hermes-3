@@ -305,7 +305,8 @@ NeutralMixed::NeutralMixed(const std::string& name, Options& alloptions, Solver*
                      .doc("Neutral preconditioner: existing (upstream's, from "
                           "boutproject/hermes-3 PR 687; existing-pr687 is the same), "
                           "or a level of the neutral-phys-prec hierarchy: X1, "
-                          "X2-D, X2-T, X2-Tc")
+                          "X2-D, X2-T, X2-Tc; X2-Tr = X2-T by radial line solves "
+                          "(BOUT++ Laplacian, every z mode) instead of LaplaceXY")
                      .withDefault<std::string>("existing");
   precon_momentum = options["precon_momentum"]
                         .doc("Add the momentum solve (I - gamma X) to a level?")
@@ -326,14 +327,14 @@ NeutralMixed::NeutralMixed(const std::string& name, Options& alloptions, Solver*
 
   if (precondition
       and (precon_level == "existing" or precon_level == "existing-pr687"
-           or precon_ac_perp)) {
+           or precon_ac_perp or precon_level == "X2-Tr")) {
     inv = Laplacian::create(&options["precon_laplace"]);
 
     inv->setInnerBoundaryFlags(INVERT_DC_GRAD | INVERT_AC_GRAD);
     inv->setOuterBoundaryFlags(INVERT_DC_GRAD | INVERT_AC_GRAD);
   }
   if (precondition and precon_level != "existing"
-      and precon_level != "existing-pr687") {
+      and precon_level != "existing-pr687" and precon_level != "X2-Tr") {
     int nfactors = 0;
     if (precon_level == "X1") {
       nfactors = 1;
@@ -1571,12 +1572,31 @@ void NeutralMixed::preconSetCoefs(BoutReal gamma) {
     coefs = {{(-5. / 3 * gamma) * DnnPn, Pnlim, one, Pnlim}};
   } else if (precon_level == "X2-D") {
     coefs = {{(-a * gamma) * Dnn, one, one, one}, {(-b * gamma) * Dnn, one, one, one}};
-  } else if (precon_level == "X2-T") {
+  } else if (precon_level == "X2-T" or precon_level == "X2-Tr") {
     coefs = {{(-a * gamma) * DnnNn, Nnlim, one, Nnlim},
              {(-b * gamma) * DnnNn, Nnlim, 1.0 / T, Pnlim}};
   } else { // X2-Tc
     coefs = {{(-a * gamma) * Dnn * T, T, one, T},
              {(-b * gamma) * Dnn / T, 1.0 / T, 1.0 / T, one}};
+  }
+
+  if (precon_level == "X2-Tr") {
+    // Radial line solves (every toroidal mode) in place of LaplaceXY
+    auto neumann = [](Field3D f) {
+      mesh->communicate(f);
+      f.applyBoundary("neumann");
+      return f;
+    };
+    precon_radial.clear();
+    for (const auto& c : coefs) {
+      precon_radial.push_back({neumann(c.A), c.B, c.in, c.out});
+    }
+    if (precon_momentum) {
+      precon_radial.push_back({neumann((-gamma) * DnnNn), Nnlim, one, Nnlim});
+    }
+    precon_an = zeroFluxCoef(DnnNn);
+    precon_am = zeroFluxCoef(DnnNVn);
+    return;
   }
 
   auto set = [](PreconFactor& f, const Coefs& c) {
@@ -1609,6 +1629,21 @@ void NeutralMixed::preconLevel(BoutReal time, BoutReal gamma) {
   //   z_m = M~22^-1 (r_m + gamma D(D nv) P^-1 z_p), M~22 = I or I - gamma X
   Field3D zp = ddt(Pn);
   const Field3D rp = zp;
+  // X2-Tr: (B + div(A grad_perp)) w = in r, z = out w, by the BOUT++
+  // Laplacian (radial, per z mode): d = A, c1 = 1, c2 = A gives div(A grad)
+  auto radial = [this](const RadialFactor& f, const Field3D& r) {
+    inv->setCoefA(f.B);
+    inv->setCoefD(f.A);
+    inv->setCoefC1(1.0);
+    inv->setCoefC2(f.A);
+    Field3D w = inv->solve(r * f.in);
+    mesh->communicate(w);
+    return Field3D{w * f.out};
+  };
+  if (precon_level == "X2-Tr") {
+    zp = radial(precon_radial[0], zp);
+    zp = radial(precon_radial[1], zp);
+  }
   for (const auto& f : precon_factors) {
     zp = f.solve(zp);
   }
@@ -1634,7 +1669,11 @@ void NeutralMixed::preconLevel(BoutReal time, BoutReal gamma) {
   if (evolve_momentum) {
     const Field3D rm =
         ddt(NVn) + gamma * Div_a_Grad_perp_flows(precon_am, fp, flow_xlow, flow_ylow);
-    ddt(NVn) = precon_momentum ? precon_mom.solve(rm) : rm;
+    if (precon_momentum) {
+      ddt(NVn) = precon_level == "X2-Tr" ? radial(precon_radial[2], rm) : precon_mom.solve(rm);
+    } else {
+      ddt(NVn) = rm;
+    }
   }
   ddt(Pn) = zp;
 }
