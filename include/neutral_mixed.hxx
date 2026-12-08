@@ -122,7 +122,8 @@ private:
     Field3D A, B, in, out;
   };
   std::vector<RadialFactor> precon_radial; ///< X2-Tr's factors (+ momentum)
-  bool precon_ac_perp{false}; ///< precon_ac = perp: n != 0 pressure part by `inv`
+  bool precon_ac_perp{false};
+  int precon_debug{0}; ///< Debug prints left (precon_debug option) ///< precon_ac = perp: n != 0 pressure part by `inv`
   std::vector<PreconFactor> precon_factors; ///< Factors of S~, solved in turn
   PreconFactor precon_mom;                  ///< The momentum solve
   Field3D precon_an, precon_am; ///< DnnNn and DnnNVn with zero boundary flux

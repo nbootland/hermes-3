@@ -324,10 +324,14 @@ NeutralMixed::NeutralMixed(const std::string& name, Options& alloptions, Solver*
   }
   const bool ac_identity = precon_ac == "identity";
   precon_ac_perp = precon_ac == "perp";
+  precon_debug = options["precon_debug"]
+                     .doc("Print LaplaceXY against radial solves of X2-T's first factor "
+                          "(first calls only)")
+                     .withDefault<int>(0);
 
   if (precondition
       and (precon_level == "existing" or precon_level == "existing-pr687"
-           or precon_ac_perp or precon_level == "X2-Tr")) {
+           or precon_ac_perp or precon_level == "X2-Tr" or precon_debug > 0)) {
     inv = Laplacian::create(&options["precon_laplace"]);
 
     inv->setInnerBoundaryFlags(INVERT_DC_GRAD | INVERT_AC_GRAD);
@@ -1640,9 +1644,33 @@ void NeutralMixed::preconLevel(BoutReal time, BoutReal gamma) {
     mesh->communicate(w);
     return Field3D{w * f.out};
   };
+  if (precon_debug > 0 and precon_level == "X2-T") {
+    // Same system both ways: (B + div(A grad)) w = DC(r), A = -a gamma Dn n, B = n
+    precon_debug--;
+    const BoutReal ca = (5 + std::sqrt(10.)) / 3;
+    const Field3D A3 = (-ca * precon_gamma) * DnnNn;
+    const Field2D rhs = DC(zp);
+    const Field2D w_lxy = precon_factors[0].solver->solve(rhs, zeroFrom(rhs));
+    Field3D Aneu = A3;
+    mesh->communicate(Aneu);
+    Aneu.applyBoundary("neumann");
+    const Field3D w_rad = radial({Aneu, Nnlim, Field3D{1.0}, Field3D{1.0}}, Field3D{rhs});
+    const Field2D w_diag = rhs / DC(Nnlim);
+    auto mx = [](const Field2D& f) { return max(abs(f), true, "RGN_NOBNDRY"); };
+    output.write("precon_debug {}: gamma {:e} |rhs| {:e} |w_lxy| {:e} |w_rad| {:e} "
+                 "|w_lxy-w_rad| {:e} |w_rad-rhs/B| {:e} |w_lxy-rhs/B| {:e}\n",
+                 name, precon_gamma, mx(rhs), mx(w_lxy), mx(DC(w_rad)),
+                 mx(w_lxy - DC(w_rad)), mx(DC(w_rad) - w_diag), mx(w_lxy - w_diag));
+  }
   if (precon_level == "X2-Tr") {
-    zp = radial(precon_radial[0], zp);
-    zp = radial(precon_radial[1], zp);
+    if (precon_ac_perp) {
+      // n = 0 only by the radial factors; n != 0 by the perp block below
+      zp = radial(precon_radial[1], radial(precon_radial[0], DC(zp)));
+      zp = DC(zp);
+    } else {
+      zp = radial(precon_radial[0], zp);
+      zp = radial(precon_radial[1], zp);
+    }
   }
   for (const auto& f : precon_factors) {
     zp = f.solve(zp);
