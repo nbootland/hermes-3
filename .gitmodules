@@ -3,8 +3,8 @@
 	url = https://github.com/google/googletest.git
 [submodule "external/BOUT-dev"]
 	path = external/BOUT-dev
-	url = https://github.com/boutproject/BOUT-dev.git
-	branch = next
+	url = https://github.com/nbootland/BOUT-dev.git
+	branch = neutral-precon-improvements
 [submodule "BOUT-spack"]
 	path = external/BOUT-spack
 	url = https://github.com/boutproject/BOUT-spack.git
