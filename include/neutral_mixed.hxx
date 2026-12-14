@@ -123,13 +123,34 @@ private:
   };
   std::vector<RadialFactor> precon_radial; ///< X2-Tr's factors (+ momentum)
   bool precon_ac_perp{false};
+  bool precon_forward{false}; ///< PR 687's forward step from r_n in a level?
+  std::string precon_backsub; ///< picard | pr687 | pr687m | nom | default (see .cxx)
   int precon_debug{0}; ///< Debug prints left (precon_debug option) ///< precon_ac = perp: n != 0 pressure part by `inv`
   std::vector<PreconFactor> precon_factors; ///< Factors of S~, solved in turn
   PreconFactor precon_mom;                  ///< The momentum solve
   Field3D precon_an, precon_am; ///< DnnNn and DnnNVn with zero boundary flux
   BoutReal precon_time{-1}, precon_gamma{-1}; ///< Time and gamma of the factors
+  std::string precon_coefs; ///< default | refresh | freeze (see .cxx)
+  std::string precon_lambda; ///< existing's Schur operator variant (see .cxx)
+  BoutReal precon_x1_factor{5. / 3}; ///< X1's factor k in I - k gamma D(Dp) P^-1 (test)
+  bool precon_radial_solve{false}; ///< X1r, X2-Dr, X2-Tr, X2-Tcr: radial line solves
+  std::string precon_base; ///< precon_level without the trailing r of a radial level
+  struct PreconFrozen {
+    Field3D Dnn, Tn, logPnlim, Pnlim, Nnlim, DnnNn, DnnNVn;
+    BoutReal time{-1}, gamma{-1};
+  } precon_frozen; ///< existing with precon_coefs = freeze: coefficients per (t, gamma)
   void preconSetCoefs(BoutReal gamma);
   void preconLevel(BoutReal time, BoutReal gamma);
+  bool precon_exact{false}; ///< Exact neutral block by inner FGMRES (see .cxx)
+  BoutReal precon_exact_rtol{1e-6};
+  int precon_exact_maxit{60};
+  int precon_exact_check{0}; ///< Linearity checks of the FD product left
+  std::string precon_exact_mode; ///< block (whole 3x3 exact) | dd (see .cxx)
+  int precon_diag_every{1}, precon_diag_max{4}, precon_diag_k{20}; ///< diag mode
+  int precon_diag_calls{0}, precon_diag_done{0};
+  std::string precon_diag_probe; ///< "x,y;x,y" grid cells: gamma J_d,p columns (n=0)
+  void preconInner(const Options& state, BoutReal gamma);
+  void preconExact(const Options& state, BoutReal gamma);
   void checkPreconFinite();
 
   Field3D density_source, pressure_source, momentum_source; ///< External input source

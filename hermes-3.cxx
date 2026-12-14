@@ -21,6 +21,7 @@
 */
 
 #include "hermes-3.hxx"
+#include "include/precon_hooks.hxx"
 #include "include/adas_carbon.hxx"
 #include "include/adas_lithium.hxx"
 #include "include/adas_neon.hxx"
@@ -281,6 +282,13 @@ int Hermes::init(bool restarting) {
 
   // Preconditioner
   setPrecon(&Hermes::precon);
+  auto& hooks = hermes::preconHooks();
+  hooks.size = [this]() { return solver->localSize(); };
+  hooks.save_vars = [this](BoutReal* u) { solver->copyVars(u); };
+  hooks.load_vars = [this](BoutReal* u) { solver->setVars(u); };
+  hooks.save_derivs = [this](BoutReal* d) { solver->copyDerivs(d); };
+  hooks.load_derivs = [this](BoutReal* d) { solver->setDerivs(d); };
+  hooks.rhs = [this](BoutReal t) { solver->evalRHS(t); };
 
   return 0;
 }
